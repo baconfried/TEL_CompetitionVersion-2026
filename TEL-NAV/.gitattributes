@@ -1,0 +1,7 @@
+# 程式在 Linux 上跑：文字檔一律 LF
+* text=auto eol=lf
+
+# 地圖和圖片是二進位
+*.pgm binary
+*.png binary
+*.jpg binary

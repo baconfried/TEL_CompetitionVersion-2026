@@ -1,0 +1,18 @@
+# 定位避障 Pi（tel-nav）第一次開機的網路設定（netplan 格式，cloud-init 寫進 /etc/netplan/50-cloud-init.yaml）。
+# 跟 user-data 一起複製到 SD 卡的 CIDATA 磁碟，覆蓋原本的 network-config。只在第一次開機套用。
+# 有線網路固定 10.69.98.11/24，沒有閘道，不用 DHCP、不用 IPv6（跟視覺 Pi 一樣）。
+# 同一個網段：roboRIO 10.69.98.2、視覺 Pi 10.69.98.12、筆電的 USB 網卡 10.69.98.5。
+# "en*" 對到 Orange Pi 5 唯一的網孔 end1；有兩個網孔的板子（5 Plus）要改成只對一個。
+network:
+  version: 2
+  ethernets:
+    tel-lan:
+      match:
+        name: "en*"
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      addresses:
+        - 10.69.98.11/24
+      optional: true

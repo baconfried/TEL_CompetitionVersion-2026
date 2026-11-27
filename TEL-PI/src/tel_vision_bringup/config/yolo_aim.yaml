@@ -1,0 +1,38 @@
+# yolo_aim（tel_vision/yolo_aim.py）的參數，vision.launch.py 載入。改完重新啟動服務就生效（不用重編）。
+# 相機的安裝位置、九宮格板的位置（board_x、board_tilt_deg、center_y、column_spacing、tel_height）不在這裡：讀
+# led_detector.yaml（LED 和 YOLO 用同一份，不要寫兩次）。
+# ★ = 還沒實測。小數一定要寫成 0.0 這樣（寫 0 會被當成整數，節點會因為型別不對起不來）。
+/**:
+  ros__parameters:
+    # 模型：training/ 訓練、轉好的 .rknn 傳到 Pi 的 ~/models/（VS Code「Pi：傳模型」）；每一版記在 models/README.md
+    model_path: '/home/ros2/models/tel-v1.rknn'  # 11/18 tel-v1（models/README.md）。空的 = 不跑 YOLO、不送偏角（roboRIO 只用幾何目標角）
+    input_size: 640         # 模型的輸入大小（訓練、轉檔時的 imgsz）
+    npu_core: 0             # 用哪一顆 NPU 核心：0、1、2；-1 = 自動；3 = 三顆一起
+    crop: [0, 0, 0, 0]      # 只看影像的這一塊 [x, y, 寬, 高]（像素），寬或高是 0 = 整張。改了的話訓練的照片也要照樣裁
+    hole_classes: [0]       # 九宮格洞（40 cm）的類別編號（training/README.md：0 hole、1 tel）
+    tel_classes: [1]        # TEL 洞（20 cm）的類別編號；單一類別的模型兩個都寫 [0]
+
+    # 後處理 ★ 有 TEL 模型後用驗證集調
+    conf_threshold: 0.4     # 框的分數至少這麼多
+    nms_iou: 0.5            # 同一類的框重疊超過這個只留一個
+    max_detections: 50
+
+    # 選框（aim_select.py 開頭）★
+    max_shift_deg: 5.0      # 整片洞最多偏照位姿預測的位置幾度（隔壁欄在約 17° 外）
+    gate_frac: 0.4          # 框離預測位置多近才算配到：同種洞之間最近角度的幾倍
+    min_matched: 2          # 用目標格的框時，總共至少配到幾個洞
+    use_neighbors: true     # 目標格被擋住時，用其他洞的整體平移推它的方位角（信心分數送 0）
+    min_neighbors: 3        # 推的時候至少要有幾個別的洞配到
+    alias_margin: 2         # 平移不限制（整片洞可以錯開一欄以上）時多配到超過這麼多個框 → 位姿差一欄以上（車頭角錯約 17°），不送（11/18 實測：瞄右欄 TEL 卻配到中欄）
+    order_columns: true     # 看得到完整三欄時照左中右順序認欄、不靠位姿（11/19 加：11/18 打滑右偏 68 cm，只靠位姿會不送或配到隔壁欄）；有問題改 false 就回到原本的做法
+    column_gap_deg: 6.0     # 九宮格的框照方位角排，相鄰差超過這麼多度算不同欄（欄距約 11–17°，同欄上下排差約 1°）
+
+    # 九宮格洞的位置（計畫書「射擊幾何」）★ 到駁二實量；TEL 洞的高度、半徑在 led_detector.yaml
+    row_heights: [1.2, 1.8, 2.4]  # 下、中、上排的洞中心離地（m）
+    grid_hole_radius: 0.20        # 九宮格洞 40 cm
+
+    image_topic: /camera/camera/color/image_raw  # 用 rosbag 測時改成 /camera/camera/color/image_raw/compressed
+    camera_info_topic: /camera/camera/color/camera_info
+    idle_unsubscribe_sec: 1.0  # 離開 AIM／SHOOT 多久才停止收影像（指令交接時會短暫出現 IDLE）
+    max_image_age_sec: 0.3     # 比這個舊的影像不跑（vision_bridge 超過 0.5 s 也不送）；重播 rosbag 時改成 1.0e9
+    debug_image: false         # true：送 /yolo_aim/debug_image（畫上框和預測的洞，練習時用 Foxglove 看；比賽時關掉）

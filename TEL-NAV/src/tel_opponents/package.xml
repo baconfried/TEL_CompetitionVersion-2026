@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tel_opponents</name>
+  <version>0.1.0</version>
+  <description>定位避障 Pi 的 opponent_tracker：LiDAR 扣掉地圖、分群、α-β 追蹤對手（只有下半場）</description>
+  <maintainer email="todo@todo.todo">TEL</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <!-- 也用 tel_nav_bringup 的 map_points、field_map、nav_spec、scan_sim（Python import）。不寫 exec_depend：
+       tel_nav_bringup 已經 exec_depend 這個套件（launch 開 opponent_tracker），兩邊都寫 colcon 會說循環相依 -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

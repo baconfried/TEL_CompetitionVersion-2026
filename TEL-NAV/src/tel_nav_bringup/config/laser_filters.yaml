@@ -1,0 +1,57 @@
+# laser_filters（scan_to_scan_filter_chain，節點名稱 scan_filter）：/scan_stamped → /scan_filtered。
+# AMCL、Nav2 的 costmap（第 4 部分）、對手偵測（第 5 部分）都用 /scan_filtered。
+#
+# 計畫書「LiDAR 前處理」：丟掉比車身近的點（自己的模組）、ScanShadowsFilter 去掉邊緣的混合點。濾掉的點變成 NaN，
+# AMCL 跳過（當作「不知道」，不是「沒東西」）。
+#
+# 「車身」用長方形不用圓：起始框的車中心離兩面牆只有 0.30 m（FieldConstants.rightStartPose），用車的半對角線
+# （0.35 m）當半徑會把最近、最有用的牆濾掉。長方形（box）的座標是 base_link（車中心），跟 LiDAR 裝在哪、朝哪都沒關係。
+# 數值照 TEL-RIO 的 DriveConstants（★ 車體尺寸還沒定）：halfFrameLength／Width 0.25 m、模組中心 ±0.1875 m。
+scan_filter:
+  ros__parameters:
+    filter1:
+      name: too_close
+      type: laser_filters/LaserScanRangeFilter
+      params:
+        use_message_range_limits: false
+        lower_threshold: 0.10    # ★ 比這個近的丟掉（LiDAR 自己的支架、線）
+        upper_threshold: 12.0    # C1 最遠 12 m
+    filter2:
+      name: body
+      type: laser_filters/LaserScanBoxFilter
+      params:
+        box_frame: base_link
+        # ★ 車框（含保險桿）外緣 0.25 m 再加 1 cm。保險桿底下滾進來的球也一起濾掉
+        min_x: -0.26
+        max_x: 0.26
+        min_y: -0.26
+        max_y: 0.26
+        min_z: -1.0
+        max_z: 1.0
+    # 四個模組（★ 中心 ±0.1875 m，框 ±0.075 m）。模組在車框裡面時「body」已經包含了；輪子、轉向馬達凸出車框
+    # 時改這四個（實車開一圈，看 /scan 裡車子周圍還有沒有點）
+    filter3:
+      name: module_fl
+      type: laser_filters/LaserScanBoxFilter
+      params: {box_frame: base_link, min_x: 0.1125, max_x: 0.2625, min_y: 0.1125, max_y: 0.2625, min_z: -1.0, max_z: 1.0}
+    filter4:
+      name: module_fr
+      type: laser_filters/LaserScanBoxFilter
+      params: {box_frame: base_link, min_x: 0.1125, max_x: 0.2625, min_y: -0.2625, max_y: -0.1125, min_z: -1.0, max_z: 1.0}
+    filter5:
+      name: module_bl
+      type: laser_filters/LaserScanBoxFilter
+      params: {box_frame: base_link, min_x: -0.2625, max_x: -0.1125, min_y: 0.1125, max_y: 0.2625, min_z: -1.0, max_z: 1.0}
+    filter6:
+      name: module_br
+      type: laser_filters/LaserScanBoxFilter
+      params: {box_frame: base_link, min_x: -0.2625, max_x: -0.1125, min_y: -0.2625, max_y: -0.1125, min_z: -1.0, max_z: 1.0}
+    filter7:
+      name: shadows
+      type: laser_filters/ScanShadowsFilter
+      params:
+        min_angle: 10.0          # 兩點連線跟視線的夾角小於 10° 或大於 170°：邊緣的混合點，丟掉比較遠的那個
+        max_angle: 170.0
+        window: 1
+        neighbors: 1
+        remove_shadow_start_point: false

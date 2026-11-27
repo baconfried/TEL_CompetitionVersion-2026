@@ -1,0 +1,45 @@
+# led_detector（tel_vision/led_detector.py）的參數，vision.launch.py 載入。改完重新啟動服務就生效（不用重編）。
+# ★ = 還沒實量／實測，先用估計值。小數一定要寫成 0.0 這樣（寫 0 會被當成整數，節點會因為型別不對起不來）。
+# fake_camera 也讀這一份（--params-file），所以用 /** 不寫節點名稱。
+/**:
+  ros__parameters:
+    # 相機裝在車上的位置（車身座標，m；原點在車子中心的地面上）和角度（度）★ 還沒量
+    camera_x: 0.180         # 往前（11/18：鏡頭架旋轉軸在車架前緣後 83.6 mm＝車中心前 0.166 m，再加鏡頭在軸前約 15 mm×cos26°；TEL-RIO AimHeadingTracker.cameraPositionOnRobot 要一起改）
+    camera_y: 0.0           # 往左
+    camera_z: 0.467         # 離地（11/18：旋轉軸高 460.15 mm＋鏡頭在軸前約 15 mm×sin26°）
+    camera_yaw_deg: 0.0     # 往左轉為正；用 /tel/vision/led_debug 的 offsets 校正（見 led_detector.py 開頭）
+    camera_pitch_deg: 26.0  # 往上仰為正（11/18 實量 26°；中間射擊點到備用射擊點 12 個洞上下都留最多空間的角度）
+    camera_roll_deg: 0.0    # 繞光軸轉，相機右邊往下為正
+
+    # TEL 燈環的位置（TEL-RIO 的 FieldConstants、GridRow）★ 到駁二實量
+    board_x: 7.5            # 九宮格板底邊的 x（作業區 5 m＋離邊界約 2.5 m）
+    board_tilt_deg: 85.0    # 板子跟地面的夾角（往後仰：TEL 洞比底邊後退約 0.25 m）
+    center_y: 2.0           # 場地中線
+    column_spacing: 0.90    # 三欄中心的距離
+    tel_height: 2.90        # TEL 洞中心離地
+    hole_radius: 0.10       # TEL 洞半徑（fake_camera 畫圖用）
+    ring_radius: 0.15       # 燈環半徑：洞半徑＋洞外約 5 cm（畫除錯影像、fake_camera 用）
+    work_x: 5.0             # 作業區 x 0–5、y 0–4 m：位姿在外面超過 max_field_margin_m 就不判斷（off_field）
+    work_y: 4.0
+
+    # ROI：板面上以 TEL 洞為中心的環形
+    roi_inner_m: 0.10       # 挖掉洞本身（從洞看得到後面的燈、卡在洞裡的球）
+    roi_outer_m: 0.35       # 要小於兩欄距離的一半（0.45），三個 ROI 才不會重疊
+
+    # 判斷 ★ 用實拍的資料調（看 /tel/vision/led_debug 的 scores、offsets）
+    min_score: 2.0          # 最亮的分數至少要這麼多（紅色程度 R − max(G, B) 超過背景的平均，0–255）
+    ratio: 2.0              # 最亮的要是第二亮的幾倍（計畫書：2 倍）
+    max_offset_m: 0.15      # 紅光中心離 TEL 洞中心最多幾 m（板面上）
+    max_yaw_rate: 1.0       # 角速度超過這個（rad/s）的幀不看
+    max_field_margin_m: 0.5 # 位姿在作業區外超過這麼多（m）的幀不看（11/20：手動開、里程計跑到 y 7 m，ROI 投到隔壁場地的燈）
+    min_ring_coverage: 0.6  # 紅光要是一圈：繞紅光中心 12 個扇形至少占這個比例（11/20：LED 全暗時一小塊紅色投了左欄）
+    max_center_fill: 0.5    # 紅光要是空心的：離紅光中心不到燈環半徑一半的紅光最多占幾成。11/20 駁二現場 bag：亮的燈環
+                            # 最大約 0.44（遠處光暈相對粗）；0.05 會擋掉真的燈環。實車看 led_debug 的 coverage、center_fill；
+                            # 要關掉這個檢查：min_ring_coverage 0.0、max_center_fill 1.0
+    min_roi_pixels: 30      # 每個 ROI 至少要有幾個像素
+    vote_window: 6          # 投票看最近幾幀
+    vote_need: 4            # 至少幾幀同一格才算數（要超過 vote_window 的一半）
+
+    image_topic: /camera/camera/color/image_raw  # 用 rosbag 測時改成 /camera/camera/color/image_raw/compressed
+    camera_info_topic: /camera/camera/color/camera_info
+    debug_image: false      # true：送 /led_detector/debug_image（畫上 ROI，練習時用 Foxglove 看；比賽時關掉）

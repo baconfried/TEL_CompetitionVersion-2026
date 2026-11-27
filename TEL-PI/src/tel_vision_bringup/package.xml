@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tel_vision_bringup</name>
+  <version>0.1.0</version>
+  <description>視覺 Pi 的啟動設定：launch、config、systemd、安裝腳本、錄 rosbag 的腳本、端到端測試、賽前檢查</description>
+  <maintainer email="todo@todo.todo">TEL</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>tel_vision_bridge</exec_depend>
+  <exec_depend>tel_vision</exec_depend>
+  <!-- RealSense D455（vision.launch.py、config/realsense.yaml） -->
+  <exec_depend>realsense2_camera</exec_depend>
+  <!-- e2e_collect、prematch_check（pyntcore 用 pip 裝，rosdep 沒有） -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>python3-psutil</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

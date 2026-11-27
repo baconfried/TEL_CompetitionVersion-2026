@@ -1,0 +1,22 @@
+# colcon（在 Pi 上編譯才會產生，不要傳回電腦）
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# rosbag 太大，放別的地方（record_bag.sh 存在 Pi 的 ~/bags/；ros2 bag 預設的資料夾名稱是 rosbag2_日期時間）
+bags/
+rosbag2_*/
+*.mcap
+*.db3
+
+# 訓練（training/）：環境、ultralytics 的輸出、資料集、自動下載的預訓練權重。訓練好要留的 .pt、.rknn 放 models/
+training/.venv/
+training/runs/
+training/dataset/
+training/*.pt

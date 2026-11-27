@@ -1,0 +1,54 @@
+# TEL 2026 版本庫要忽略的檔案（根目錄這份管全部；TEL-RIO、TEL-PI、TEL-NAV 裡各自的 .gitignore 也照樣有效）
+# 這是公開的 repo：不確定能不能公開的東西，先不要放進來。
+
+# ── 根目錄：只放下面列出來的，其他一律不放 ──
+# 之後根目錄多了新檔案想放進 git，要在這裡加一行 !/檔名
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/TEL-RIO/
+!/TEL-PI/
+!/TEL-NAV/
+
+# ── 不能公開的 ──
+# 定位避障 Pi 第一次開機的設定：裡面有筆電的 SSH 公鑰（會露出電腦名稱）和映像檔的預設密碼。檔案留在電腦上，不傳上去。
+/TEL-NAV/cloud-init/user-data
+
+# ── TEL-PI 的訓練資料：太大，只留在電腦上 ──
+# （TEL-PI/.gitignore 已經排除 .venv、bags、runs、training/*.pt；這裡補上其他資料夾）
+# 自己訓練的 tel-v0、tel-v1 的 best.pt 是用 git add -f 特別加進去的
+/TEL-PI/training/frames/
+/TEL-PI/training/upload/
+/TEL-PI/training/roboflow/
+/TEL-PI/training/dataset-v*/
+/TEL-PI/training/snapshots/
+/TEL-PI/training/weights/
+
+# ── 錄影（rosbag）、媒體檔、壓縮檔、比賽紀錄：太大，不管放在哪個資料夾都不放 ──
+*.mcap
+*.db3
+*.bag
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.zip
+*.7z
+*.rar
+*.tar.gz
+*.wpilog
+*.hoot
+
+# ── Python、ROS 2（colcon）產生的 ──
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# ── 系統和 Office 的暫存檔 ──
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*

@@ -1,0 +1,17 @@
+# RealSense D455（realsense2_camera）的參數，vision.launch.py 載入。改完重新啟動服務就生效（不用重編）。
+# 只開彩色；關掉自動曝光、增益、白平衡，用固定值（計畫書「LED 指定格」「相機校正」）。
+# ★ 數值還沒在相機上試過：接上相機後用 ros2 param describe /camera/camera rgb_camera.exposure（gain、white_balance 也一樣）
+#   看範圍和型別（整數、小數要跟這裡一樣），到駁二現場重新設定並記錄。
+#   LED 和 YOLO（第 4 部分）共用這一路影像：曝光要低到燈環以外夠暗，又要讓 YOLO 看得到洞。
+/**:
+  ros__parameters:
+    enable_color: true
+    enable_depth: false
+    enable_infra1: false
+    enable_infra2: false
+    rgb_camera.color_profile: 1280x720x30   # 寬 x 高 x fps；Pi 的 CPU 不夠時改 848x480x30
+    rgb_camera.enable_auto_exposure: false
+    rgb_camera.exposure: 50                 # 預設 156（單位應該是 0.1 ms，156 ≈ 15.6 ms）★
+    rgb_camera.gain: 16                     # 預設 64；越小雜訊越少 ★
+    rgb_camera.enable_auto_white_balance: false
+    rgb_camera.white_balance: 5800.0        # 色溫（K）：11/17 playfield 日光燈下比過 4600／5200／5800／6400，5800 最自然；駁二現場再看一次

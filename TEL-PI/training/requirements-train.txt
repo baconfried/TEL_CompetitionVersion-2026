@@ -1,0 +1,10 @@
+# 訓練的環境（電腦，Windows 或 Linux）：train.py、export_onnx.py、split_by_session.py、extract_frames.py。
+# 先裝 PyTorch（CUDA 12.6 版；沒有 NVIDIA 顯示卡就把網址換成 https://download.pytorch.org/whl/cpu）：
+#   pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu126
+# 再裝這份：pip install -r requirements-train.txt（版本是 2026/10/30 這台筆電上測過的）
+ultralytics==8.4.193
+onnx==1.23.2
+onnxruntime==1.31.1
+# extract_frames.py 讀 rosbag（mcap）用，不用裝 ROS
+mcap==1.6.0
+mcap-ros2-support==0.6.0

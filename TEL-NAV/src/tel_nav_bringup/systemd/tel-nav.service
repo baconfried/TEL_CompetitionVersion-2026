@@ -1,0 +1,29 @@
+# 定位避障 Pi 開機自動啟動（install.sh 會複製到 /etc/systemd/system/ 並 enable）。
+#   重新啟動：sudo systemctl restart tel-nav.service
+#   看 log：  journalctl -u tel-nav.service -f
+#   要手動跑的時候先停掉：sudo systemctl stop tel-nav.service（disable 才會連開機都不啟動）
+[Unit]
+Description=TEL nav Pi (LiDAR, AMCL, Nav2, nav_bridge, opponents)
+After=network.target
+# 還沒 colcon build 過就不啟動，不會一直重啟失敗
+ConditionPathExists=/home/ros2/ros2_ws/install/setup.bash
+# 比賽中一直重試，不要因為連續失敗就放棄
+StartLimitIntervalSec=0
+
+[Service]
+User=ros2
+Group=ros2
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash /home/ros2/ros2_ws/src/tel_nav_bringup/scripts/start_nav.sh
+Restart=always
+RestartSec=3
+# ros2 launch 收到 SIGINT 會把每個節點關乾淨
+KillSignal=SIGINT
+# SIGINT 只送給 ros2 launch（start_nav.sh 用 exec，主程式就是它），由 launch 轉給每個節點一次。預設的 control-group
+# 會同時送給每個節點，節點收到兩次 SIGINT，收尾到一半被打斷（視覺 Pi 10/30 遇過）。
+# 過了 TimeoutStopSec 還沒關的，才對全部送 SIGKILL
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

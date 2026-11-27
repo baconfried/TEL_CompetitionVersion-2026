@@ -1,0 +1,56 @@
+<!--
+  TEL 的 NavigateToPose 行為樹（第 4 部分；config/nav2.yaml 的 bt_navigator 用，nav.launch.py 填路徑）。
+  計畫書：簡化行為樹，不原地轉、不倒退，失敗就回報。
+
+  規劃（Theta*，GridBased）：每 0.1 s 看一次要不要重新規劃，要的話馬上規劃：
+    - 新目標（每一趟開始、roboRIO 換目標時 nav_bridge 直接送新的，bt_navigator 搶先換掉；GlobalUpdatedGoal）
+    - 上次規劃已經 0.5 s 了（PathExpiringTimer；對手會動）★
+    - 路徑被擋住了（IsPathValid：路徑上有不能走的格子，例如對手站上去）
+  跟路徑：MPPI（FollowPath），到點（xy 0.1 m）就成功。
+
+  途中重新規劃失敗（11/10 加的）：這個目標已經規劃成功過（have_path）、而且舊路徑還能走（IsPathValid）→ 照舊路徑繼續開，
+  下一次再規劃。costmap 偶爾有一格假的障礙物剛好在起點或終點 0.25 m 內，Theta* 說「start or goal pose are an obstacle」，
+  以前整趟就失敗（nav2_test.sh 5 次 1 次）。每一趟、每次換目標開始時 have_path 設回 false（GoalUpdatedController 第一次和
+  目標變了才執行），所以：
+    - 新目標一開始就規劃不出來（目標在 keepout 裡、在對手身上）→ 馬上失敗回報（跟以前一樣快）
+    - 舊路徑被擋住（IsPathValid 失敗）又規劃不出新的 → 失敗回報
+    - 舊路徑沒被擋但開不過去 → MPPI 的 progress_checker（5 s 沒移動 0.25 m）→ 失敗回報
+
+  沒有恢復行為（Spin、BackUp、Wait、清 costmap、重試）：失敗時整棵樹失敗 → NavigateToPose 回報 ABORTED → nav_bridge 送
+  「失敗」(3) → roboRIO 改走直線（下半場可能換備用點）。roboRIO 取消時 nav_bridge 取消這個 action。
+-->
+<root BTCPP_format="4" main_tree_to_execute="TelNavigateToPose">
+  <BehaviorTree ID="TelNavigateToPose">
+    <PipelineSequence name="NavigateWithReplanning">
+      <GoalUpdatedController name="ResetOnNewGoal">
+        <Script code="have_path := false"/>
+      </GoalUpdatedController>
+      <RateController hz="10.0" name="CheckReplan">
+        <Fallback name="ReplanIfNeeded">
+          <ReactiveSequence name="KeepCurrentPath">
+            <ScriptCondition code="have_path"/>
+            <Inverter>
+              <GlobalUpdatedGoal/>
+            </Inverter>
+            <Inverter>
+              <PathExpiringTimer seconds="0.5" path="{path}"/>
+            </Inverter>
+            <IsPathValid path="{path}"/>
+          </ReactiveSequence>
+          <Fallback name="PlanOrKeepOldPath">
+            <Sequence name="Plan">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+              <Script code="have_path := true"/>
+            </Sequence>
+            <Sequence name="KeepOldPathIfReplanFailed">
+              <ScriptCondition code="have_path"/>
+              <IsPathValid path="{path}"/>
+            </Sequence>
+          </Fallback>
+        </Fallback>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="general_goal_checker"
+                  progress_checker_id="progress_checker" error_code_id="{follow_path_error_code}"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

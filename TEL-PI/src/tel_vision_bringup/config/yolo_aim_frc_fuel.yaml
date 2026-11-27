@@ -1,0 +1,10 @@
+# 測試用（還沒有 TEL 模型時）：用 FRC 的 fuel 模型（偵測黃色的球）跑 yolo_aim 的整條流程，蓋過 yolo_aim.yaml 的這幾個值。
+# 配 fake_camera 的 scene:=board markers:=true（每個洞中間畫一顆黃色的球，球的中心就是洞的中心），見 HANDOFF「測試方式」：
+#   ros2 launch tel_vision_bringup vision.launch.py nt_server:=127.0.0.1 camera:=false yolo_config:=yolo_aim_frc_fuel.yaml
+# 比賽時不要用：真的場地上它會把球、黃色的東西當成洞。模型在 Pi 的 ~/models/frc/（從 PhotonVision 的資料夾複製的，
+# 備份在 _backup/pi-frc-2026-10-30/ 的 tar 檔裡）。
+/**:
+  ros__parameters:
+    model_path: /home/ros2/models/frc/fuelV1-yolo11n.rknn
+    hole_classes: [0]       # 只有一個類別（Fuel）：九宮格、TEL 都用它
+    tel_classes: [0]

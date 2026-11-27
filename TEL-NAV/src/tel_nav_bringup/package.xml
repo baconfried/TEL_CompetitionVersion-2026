@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tel_nav_bringup</name>
+  <version>0.1.0</version>
+  <description>定位避障 Pi 的啟動設定：launch、config、地圖、systemd、udev、安裝腳本、錄 rosbag 的腳本；第 3 部分的 scan_stamp、合成掃描測試</description>
+  <maintainer email="todo@todo.todo">TEL</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>tel_nav_bridge</exec_depend>
+  <exec_depend>tel_opponents</exec_depend>
+  <!-- RPLIDAR C1（nav.launch.py、config/sllidar_c1.yaml）；install.sh 把源碼放到 ~/ros2_ws/src/，一起編譯 -->
+  <exec_depend>sllidar_ros2</exec_depend>
+  <!-- 第 3 部分：靜態 TF、laser_filters、map_server、AMCL、lifecycle_manager（install.sh 的 apt 清單） -->
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>laser_filters</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>nav2_amcl</exec_depend>
+  <exec_depend>nav2_lifecycle_manager</exec_depend>
+  <exec_depend>lifecycle_msgs</exec_depend>
+  <!-- 第 4 部分：Nav2（config/nav2.yaml、behavior_trees/；install.sh 的 apt 清單，不裝 navigation2、nav2_bringup） -->
+  <exec_depend>nav2_controller</exec_depend>
+  <exec_depend>nav2_mppi_controller</exec_depend>
+  <exec_depend>nav2_planner</exec_depend>
+  <exec_depend>nav2_theta_star_planner</exec_depend>
+  <exec_depend>nav2_velocity_smoother</exec_depend>
+  <exec_depend>nav2_bt_navigator</exec_depend>
+  <exec_depend>nav2_behavior_tree</exec_depend>
+  <exec_depend>nav2_costmap_2d</exec_depend>
+  <!-- 第 6 部分：賽前檢查（prematch_check）讀 costmap 的更新 -->
+  <exec_depend>map_msgs</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

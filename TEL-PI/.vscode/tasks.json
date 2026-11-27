@@ -1,0 +1,181 @@
+{
+  // Ctrl+Shift+P →「Tasks: Run Task」。Pi 的位址和服務名稱在 settings.json 的 tel.piTarget、tel.piService。
+  // 筆電的 SSH 金鑰已經放進 Pi 的 ros2（見 HANDOFF.md「VS Code」），指令不用打密碼。
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Pi：傳程式（scp）",
+      "detail": "把 src/ 底下的套件複製到 Pi 的 ~/ros2_ws/src/（同名檔案覆蓋；Pi 上刪不掉的舊檔要自己刪）",
+      "type": "process",
+      "command": "scp",
+      "args": ["-r", "src", "${config:tel.piTarget}:ros2_ws/"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：編譯（colcon，Release）",
+      "detail": "這邊都是 Python 套件（--symlink-install）：只改 .py 不用重編；新增檔案、launch、config、entry point 才要",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "${config:tel.piTarget}",
+        "cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：傳程式＋編譯",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Pi：傳程式（scp）", "Pi：編譯（colcon，Release）"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：傳模型（models/*.rknn）",
+      "detail": "把 models/ 底下的 .rknn 複製到 Pi 的 ~/models/（yolo_aim.yaml 的 model_path 指到那裡）；改完 model_path 再「Pi：傳程式」、重新啟動服務",
+      "type": "process",
+      "command": "powershell",
+      "args": [
+        "-NoProfile", "-Command",
+        "ssh ${config:tel.piTarget} mkdir -p models; scp (Get-ChildItem models/*.rknn).FullName ${config:tel.piTarget}:models/"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：安裝環境（經筆電上網）",
+      "detail": "先跑一次「Pi：傳程式」。Pi 沒有對外網路：-R 1080 讓 apt、pip 經筆電的網路下載；可以重複執行，裝好的會跳過",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "-t", "-R", "1080",
+        "${config:tel.piTarget}",
+        "TEL_PROXY=socks5h://127.0.0.1:1080 bash ros2_ws/src/tel_vision_bringup/scripts/install.sh"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：重新啟動服務",
+      "detail": "ros2 的 sudo 不用密碼",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "sudo systemctl restart ${config:tel.piService}"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：看 log",
+      "detail": "持續顯示服務的 log，在終端機按 Ctrl+C 結束",
+      "type": "process",
+      "command": "ssh",
+      "args": ["${config:tel.piTarget}", "journalctl -u ${config:tel.piService} -f -n 100"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：錄 rosbag",
+      "detail": "錄 /tel/ 底下的 topic，存在 Pi 的 ~/bags/；在終端機按 Ctrl+C 結束",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/record_bag.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：錄 rosbag（含影像）",
+      "detail": "再加壓縮過的彩色影像：練習時、駁二現場一定要錄一份；很佔空間，錄完搬到電腦",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/record_bag.sh --images"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：溫度與 CPU 頻率",
+      "detail": "溫度單位是千分之一度；頻率掉下來代表過熱降頻",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "${config:tel.piTarget}",
+        "cat /sys/class/thermal/thermal_zone*/temp; cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：賽前檢查",
+      "detail": "服務、節點（沒有重複、沒有測試用的）、NT 連得上 roboRIO、heartbeat、相機（USB 3、曝光設定）、YOLO 模型、溫度、CPU 頻率、SD 卡；約 10 秒",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/prematch_check.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：端到端測試（LED）",
+      "detail": "沒有 roboRIO、相機時：停服務 → 整套程式＋fake_camera（三個燈環）＋fake_rio 跑 60 秒 → 印總結（PASS／FAIL）→ 開回服務；約 80 秒，Ctrl+C 可以中途停",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/e2e_test.sh led"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：端到端測試（YOLO，FRC 測試模型）",
+      "detail": "同上，fake_camera 畫整片九宮格板＋黃色的球、yolo_aim 用 FRC 的 fuel 模型、fake_rio --aim-pose；LED 也一起判斷",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/e2e_test.sh yolo"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：端到端測試（自訂參數）",
+      "detail": "e2e_test.sh 的參數自己打，例如：yolo -d 40 yaw_error_deg:=2.0（選項見 e2e_test.sh 開頭）",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_vision_bringup/scripts/e2e_test.sh ${input:e2eArgs}"],
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦＋Pi：對接測試（roboRIO 模擬，亮 2）",
+      "detail": "筆電跑 TEL-RIO 的 roboRIO 模擬（NT server），經 ssh -R 5810 接 Pi 上真的 vision_bridge、led_detector、yolo_aim＋fake_camera，照真實時間跑一場上半場（約 2.5 分鐘）。要有 Git Bash；說明在 TEL-RIO/README.md「跟真的視覺 Pi 對接測試」",
+      "type": "process",
+      "command": "bash",
+      "args": ["scripts/pi_link_test.sh"],
+      "options": { "cwd": "${workspaceFolder}/../TEL-RIO" },
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦＋Pi：對接測試（自訂參數）",
+      "detail": "pi_link_test.sh 的參數自己打，例如：-c 0 -y 2.0、-c -1、-c 1 -s 12（選項見 TEL-RIO/scripts/pi_link_test.sh 開頭）",
+      "type": "process",
+      "command": "bash",
+      "args": ["-c", "bash scripts/pi_link_test.sh $1", "_", "${input:piLinkArgs}"],
+      "options": { "cwd": "${workspaceFolder}/../TEL-RIO" },
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦：跑核心邏輯測試（pytest）",
+      "detail": "只測不依賴 ROS 的純 Python 模組；要先 pip install pytest pyntcore（沒有 pyntcore 時，NT 的測試會跳過）",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m", "pytest", "src", "training", "-q",
+        "--ignore-glob=*test_flake8.py",
+        "--ignore-glob=*test_pep257.py",
+        "--ignore-glob=*test_copyright.py"
+      ],
+      // 不在 src/ 裡留 __pycache__（不然「傳程式」會一起傳到 Pi）
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONDONTWRITEBYTECODE": "1" } },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "e2eArgs",
+      "type": "promptString",
+      "description": "e2e_test.sh 的參數：led 或 yolo，再加選項（-d 秒數、-c 格、--aim-pose、--yolo-config 檔名、--no-markers、fake_camera 的 名稱:=值）",
+      "default": "led -d 60 --aim-pose"
+    },
+    {
+      "id": "piLinkArgs",
+      "type": "promptString",
+      "description": "pi_link_test.sh 的參數：-c 格（0、1、2、-1）、-y 相機多轉幾度、-s 開賽幾秒停掉 Pi、--side right",
+      "default": "-c 2 -y 2.0"
+    }
+  ]
+}

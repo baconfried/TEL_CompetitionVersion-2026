@@ -1,0 +1,152 @@
+plugins {
+    id "java"
+    id "edu.wpi.first.GradleRIO" version "2026.2.1"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+def ROBOT_MAIN_CLASS = "frc.robot.Main"
+
+// Define my targets (RoboRIO) and artifacts (deployable files)
+// This is added by GradleRIO's backing project DeployUtils.
+deploy {
+    targets {
+        roborio(getTargetTypeClass('RoboRIO')) {
+            // Team number is loaded either from the .wpilib/wpilib_preferences.json
+            // or from command line. If not found an exception will be thrown.
+            // You can use getTeamOrDefault(team) instead of getTeamNumber if you
+            // want to store a team number in this file.
+            team = project.frc.getTeamNumber()
+            debug = project.frc.getDebugOrDefault(false)
+
+            artifacts {
+                // First part is artifact name, 2nd is artifact type
+                // getTargetTypeClass is a shortcut to get the class type using a string
+
+                frcJava(getArtifactTypeClass('FRCJavaArtifact')) {
+                }
+
+                // Static files artifact
+                frcStaticFileDeploy(getArtifactTypeClass('FileTreeArtifact')) {
+                    files = project.fileTree('src/main/deploy')
+                    directory = '/home/lvuser/deploy'
+                    deleteOldFiles = false // Change to true to delete files on roboRIO that no
+                                           // longer exist in deploy directory of this project
+                }
+            }
+        }
+    }
+}
+
+def deployArtifact = deploy.targets.roborio.artifacts.frcJava
+
+// Set to true to use debug for all targets including JNI, which will drastically impact
+// performance.
+wpi.java.debugJni = false
+
+// Set this to true to enable desktop support.
+def includeDesktopSupport = false
+
+// AdvantageKit：重播紀錄檔用的工具（AdvantageKit 安裝說明要求加的）
+task(replayWatch, type: JavaExec) {
+    mainClass = "org.littletonrobotics.junction.ReplayWatch"
+    classpath = sourceSets.main.runtimeClasspath
+}
+
+// Defining my dependencies. In this case, WPILib (+ friends), and vendor libraries.
+// Also defines JUnit 5.
+dependencies {
+    annotationProcessor wpi.java.deps.wpilibAnnotations()
+    implementation wpi.java.deps.wpilib()
+    implementation wpi.java.vendor.java()
+
+    roborioDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.roborio)
+    roborioDebug wpi.java.vendor.jniDebug(wpi.platforms.roborio)
+
+    roborioRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.roborio)
+    roborioRelease wpi.java.vendor.jniRelease(wpi.platforms.roborio)
+
+    nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)
+    nativeDebug wpi.java.vendor.jniDebug(wpi.platforms.desktop)
+    simulationDebug wpi.sim.enableDebug()
+
+    nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)
+    nativeRelease wpi.java.vendor.jniRelease(wpi.platforms.desktop)
+    simulationRelease wpi.sim.enableRelease()
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // AdvantageKit：@AutoLog 註解處理器，編譯時自動產生 XxxIOInputsAutoLogged 類別
+    def akitJson = new groovy.json.JsonSlurper().parseText(new File(projectDir.getAbsolutePath() + "/vendordeps/AdvantageKit.json").text)
+    annotationProcessor "org.littletonrobotics.akit:akit-autolog:$akitJson.version"
+}
+
+test {
+    useJUnitPlatform()
+    systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+}
+
+// 無頭比賽模擬（不開 Sim GUI）：照 src/test/java/frc/robot/sim 的 11 個情境把整場跑一遍，結果在 build/sim-results/summary.md
+//   ./gradlew simulateMatch                 全部情境
+//   ./gradlew simulateMatch -Pscenario=3    只跑第 3 個（也可以 -Pscenario=1,5,8）
+// 跟真的視覺 Pi 對接測試（照真實時間跑一場上半場；Pi 那邊要先開好，步驟見 README「跟真的視覺 Pi 對接測試」）：
+//   ./gradlew simulateMatch -PrealPi -Pcell=2 [-PyawError=2.0] [-PstopAt=12] [-Pside=right]
+//   結果在 build/pi-link/日期時間_條件/
+// 跟真的定位避障 Pi 對接（11/12，scripts/nav_link_test.sh）：
+//   ./gradlew simulateMatch -PrealPi -Pwhich=nav [-Pside=right] [-Phalf=second] [-PstopAt=12]
+tasks.register('simulateMatch', JavaExec) {
+    group = 'simulation'
+    description = '無頭跑整場自動＋手動，輸出 build/sim-results/'
+    dependsOn 'testClasses', 'extractReleaseNative'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'frc.robot.sim.MatchSimulation'
+    def nativeDir = layout.buildDirectory.dir('jni/release').get().asFile.absolutePath
+    def realPi = project.hasProperty('realPi')
+    systemProperty 'java.library.path', nativeDir
+    systemProperty 'sim.out', layout.buildDirectory.dir(realPi ? 'pi-link' : 'sim-results').get().asFile.absolutePath
+    systemProperty 'file.encoding', 'UTF-8'
+    if (realPi) {
+        // Constants.simUseRealPi；條件給 SimScenarios.realPi()、PiLinkRecorder
+        systemProperty 'tel.realPi', 'true'
+        // which：vision（預設，視覺 Pi）／nav（定位避障 Pi，11/12）；half：first／second、settleSec（連上後再等幾秒，預設 20）
+        // 只有 nav 用
+        ['cell', 'side', 'yawError', 'stopAt', 'waitSec', 'which', 'half', 'settleSec'].each { k ->
+            if (project.hasProperty(k)) systemProperty "tel.pi.$k", project.property(k)
+        }
+    }
+    environment 'PATH', nativeDir + File.pathSeparator + System.getenv('PATH')
+    args(project.findProperty('scenario') ?: 'all')
+}
+
+// Simulation configuration (e.g. environment variables).
+wpi.sim.addGui().defaultEnabled = true
+wpi.sim.addDriverstation()
+
+// Setting up my Jar File. In this case, adding all libraries into the main jar ('fat jar')
+// in order to make them all available at runtime. Also adding the manifest so WPILib
+// knows where to look for our Robot Class.
+jar {
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    from('src') { into 'backup/src' }
+    from('vendordeps') { into 'backup/vendordeps' }
+    from('build.gradle') { into 'backup' }
+    manifest edu.wpi.first.gradlerio.GradleRIOPlugin.javaManifest(ROBOT_MAIN_CLASS)
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}
+
+// Configure jar and deploy tasks
+deployArtifact.jarTask = jar
+wpi.java.configureExecutableTasks(jar)
+wpi.java.configureTestTasks(test)
+
+// Configure string concat to always inline compile
+tasks.withType(JavaCompile) {
+    options.compilerArgs.add '-XDstringConcat=inline'
+    // 原始碼是 UTF-8（註解和字串有中文）。沒設的話 Windows 會用 windows-1252 讀，
+    // 編譯時跳一堆 "unmappable character" 錯誤，儀表板上的中文也會變亂碼。
+    options.encoding = 'UTF-8'
+}

@@ -1,0 +1,28 @@
+# 換行字元設定（TEL-PI、TEL-NAV 裡各自的 .gitattributes 是「文字檔一律 LF」，會蓋過這裡）
+# 預設：git 自己判斷是不是文字檔；存進 git 一律用 LF，在 Windows 上取出來時照電腦的設定
+* text=auto
+
+# 在 Linux（Orange Pi、roboRIO）上跑的檔案：一律 LF，不然放到 Pi 上會出錯（例如 "/bin/bash^M: bad interpreter"）
+*.sh      text eol=lf
+*.py      text eol=lf
+*.service text eol=lf
+*.rules   text eol=lf
+*.env     text eol=lf
+*.yaml    text eol=lf
+*.yml     text eol=lf
+*.xml     text eol=lf
+gradlew   text eol=lf
+
+# Windows 的批次檔：一律 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二進位檔：不轉換換行、不比對文字差異
+*.jar  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.pgm  binary
+*.pt   binary
+*.onnx binary
+*.rknn binary

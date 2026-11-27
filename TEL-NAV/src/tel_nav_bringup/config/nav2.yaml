@@ -1,0 +1,331 @@
+# Nav2（第 4 部分，Jazzy 1.3.13）：Theta*＋MPPI（Omni）＋velocity_smoother＋簡化行為樹＋紅線 keepout。
+# nav.launch.py 開（launch 參數 navigation），全部在根 namespace，由 lifecycle_manager_navigation 開機時啟動、
+# lifecycle_watchdog 負責當掉重開（bond_timeout: 0，原因見 amcl.yaml 最下面）。
+#
+# 速度指令的路：controller_server（MPPI，/cmd_vel_nav）→ velocity_smoother（/cmd_vel，geometry_msgs/Twist）
+#   → nav_bridge（cmd_vel_topic 預設 /cmd_vel、cmd_vel_stamped 預設 false）→ /pi/nav/cmd_vel → roboRIO。不直接接馬達。
+# 掃描：/scan_filtered（laser_filters，時間戳是一圈中間，車身、模組已經濾掉）。地圖：/map（map_server，2 cm／格）。
+#
+# 參數照計畫書「自動路徑（Nav2）」「提高速度的設定」。標 ★ 的要用實車調；速度要「分段往上調」：1.5 → 2.0 → 2.5 → 3.0 m/s，
+# 每段改 4 個地方（MPPI 的 vx_max、vx_min、vy_max，velocity_smoother 的 max_velocity、min_velocity），記錄到點誤差、
+# 有沒有衝過頭、controller_server 有沒有警告「Control loop missed its desired rate」；哪一段開始變差就停在前一段。
+# 不能超過 roboRIO 的 AutoConstants.navMaxLinearSpeed（3.0）。加速度（ax_max、max_accel）先維持 3.0：太猛輪子會打滑、
+# 里程計變差。test_nav2_config.py 會檢查這些數字前後一致。
+#
+# 車子的尺寸、對手安全距離照 tel_nav_bringup/nav_spec.py（數字照抄 TEL-RIO，pytest 會比對）：
+#   footprint 0.5 × 0.5 m = DriveConstants.halfFrameLength／halfFrameWidth 0.25 ★
+#   inflation_radius 0.554 m = OpponentGuard.safeCenterDistance() 0.904 − opponentHalfDiagonalMeters 0.35
+#     （= marginMeters 0.20 ＋ 我方半對角線 0.354：車中心離對手表面的點 0.554 m ≈ 離對手中心 0.80–0.90 m）
+
+# ---------------- 規劃：Theta* ----------------
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 10.0
+    costmap_update_timeout: 1.0
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_theta_star_planner::ThetaStarPlanner"
+      how_many_corners: 8
+      w_euc_cost: 1.0
+      w_traversal_cost: 2.0          # 越大越不貼著障礙物走（膨脹區的代價）
+      allow_unknown: false           # 場地外（地圖上「不知道」的格子）不能走
+      use_final_approach_orientation: false   # 終點的車頭角用 roboRIO 給的
+      terminal_checking_interval: 5000
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: base_link
+      update_frequency: 5.0
+      publish_frequency: 1.0
+      transform_tolerance: 0.3
+      # 開機時等 TF（map → base_link：要 roboRIO 的 /rio/odom 和 AMCL）最多多久。預設 60 s 太短：roboRIO 比 Pi 晚開、
+      # 等不到會啟動失敗，所以給很長，等到為止（這段時間 Nav2 不接受目標，nav_bridge 回報失敗，roboRIO 走直線）
+      initial_transform_timeout: 86400.0
+      rolling_window: false          # 整個場地（static_layer 照地圖的大小、2 cm 解析度）
+      track_unknown_space: true      # 地圖上「不知道」的格子（場地外）保留，Theta* 不走
+      footprint: "[[0.25, 0.25], [-0.25, 0.25], [-0.25, -0.25], [0.25, -0.25]]"   # ★ nav_spec.FOOTPRINT
+      footprint_padding: 0.0         # 預設 0.01：起始框離牆只有 5 cm，不多加
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      filters: ["keepout_filter"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /map
+        map_subscribe_transient_local: true
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        # 標記只用扣掉地圖上的點的 /scan_obstacles（scan_obstacles 節點，map_points.py）：牆由 static_layer 畫，LiDAR 掃到的
+        # 牆不再標（雜訊會伸進場地 9 cm，起始框的車被當成在障礙物裡，11/10）；清除照用整份 /scan_filtered
+        observation_sources: scan_mark scan_clear
+        scan_mark:
+          topic: /scan_obstacles
+          data_type: "LaserScan"
+          marking: true
+          clearing: false
+          min_obstacle_height: -0.5    # 掃描平面離地 3 cm（lidar_mount.yaml 的 z）；倒過來裝也在範圍裡
+          max_obstacle_height: 2.0
+          obstacle_max_range: 6.0      # ★ 作業區 5 × 4 m，對手都在 6 m 內；再遠是場外
+          obstacle_min_range: 0.0
+          inf_is_valid: false
+        scan_clear:
+          topic: /scan_filtered
+          data_type: "LaserScan"
+          marking: false
+          clearing: true
+          min_obstacle_height: -0.5
+          max_obstacle_height: 2.0
+          raytrace_max_range: 8.0      # 掃到的點之前清成空的（對手走開了）
+          raytrace_min_range: 0.0
+          inf_is_valid: false
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.554        # nav_spec.INFLATION_RADIUS（跟 OpponentGuard 一致）
+        cost_scaling_factor: 5.0       # ★ 越大代價掉得越快（越敢貼近）；離障礙物 0.30 m（起始框離牆）時代價約 196
+      keepout_filter:
+        plugin: "nav2_costmap_2d::KeepoutFilter"
+        enabled: true
+        filter_info_topic: /costmap_filter_info
+        # 車子已經在 keepout 裡（AMCL 誤差、被推進去）時，keepout 的代價降成 200，才規劃得出去
+        override_lethal_cost: true
+        lethal_override_cost: 200
+      always_send_full_costmap: false
+
+# ---------------- 跟路徑：MPPI ----------------
+controller_server:
+  ros__parameters:
+    controller_frequency: 20.0       # 計畫書：20 Hz（model_dt 要 = 1 / 這個）
+    costmap_update_timeout: 0.30
+    # 全向車：預設 y 是 0.5，會把 0.5 m/s 以下的橫移當成 0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3           # MPPI 失敗（找不到沒撞到的軌跡）連續這麼久才回報失敗
+    odom_topic: odom
+    use_realtime_priority: false
+    enable_stamped_cmd_vel: false    # Twist（nav_bridge 的 cmd_vel_stamped 也是 false）
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["general_goal_checker"]
+    controller_plugins: ["FollowPath"]
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      # ★ 5 s 內沒移動 0.25 m 就算卡住 → 失敗（不原地轉、不倒退，直接回報，roboRIO 改走直線）。原本 3 s、0.3 m：MPPI
+      # 最後一段約 0.1 m/s 慢慢收，到點前被當成卡住（11/10 nav2_test.sh 遇過）。Nav2 預設 10 s、0.5 m
+      required_movement_radius: 0.25
+      movement_time_allowance: 5.0
+    general_goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.1         # 計畫書：0.1 m（早點交給 roboRIO）
+      # ★ 最後的車頭角由 roboRIO 的 PID 收（finalAngleToleranceRad 1.5°），這裡鬆一點，不要為了轉車頭晚回報到達
+      yaw_goal_tolerance: 0.35
+    FollowPath:
+      plugin: "nav2_mppi_controller::MPPIController"
+      motion_model: "Omni"           # swerve 可以橫移
+      time_steps: 56                 # × model_dt = 預測 2.8 s
+      model_dt: 0.05                 # = 1 / controller_frequency
+      batch_size: 1000               # 計畫書：RK3588 先求穩；量過 CPU 再考慮加大
+      iteration_count: 1
+      temperature: 0.3
+      gamma: 0.015
+      # ★ 速度上限（分段往上調，見檔案開頭）。全向車往哪個方向都一樣快：vx_min = −vx_max
+      vx_max: 1.5
+      vx_min: -1.5
+      vy_max: 1.5
+      wz_max: 3.0                    # 邊開邊把車頭轉向第一欄
+      # 加速度：先維持 3.0（太猛輪子會打滑，里程計變差）
+      ax_max: 3.0
+      ax_min: -3.0
+      ay_max: 3.0
+      ay_min: -3.0
+      az_max: 3.5
+      vx_std: 0.4
+      vy_std: 0.4
+      wz_std: 0.6
+      prune_distance: 5.0            # ≥ 預測距離（1.5 m/s × 2.8 s = 4.2 m）
+      transform_tolerance: 0.1
+      enforce_path_inversion: false
+      retry_attempt_limit: 1
+      # 每一圈重新產生 1000 組隨機抖動（另一條執行緒）。false（預設）是 configure、activate、每一趟結束才產生一次，之後每圈都用
+      # 同一組；Jazzy 的亂數種子固定，開機後第一趟每次都是同一組。11/12 那一組剛好讓左邊起始框出發時車頭一直往左轉、放慢到
+      # 0.26 m/s，開 8.6 s（開車逾時 10 s）；true 之後左右都約 5.4 s。controller_server 的 CPU 多約 10%（一個核心）。
+      # 見 HANDOFF「待確認」從左邊起始框出發 Nav2 開得很慢
+      regenerate_noises: true
+      visualize: false
+      # 全向車：不用 PreferForwardCritic（車頭朝哪都能開）、PathAngleCritic（不用把車頭對著路徑）、TwirlingCritic
+      # （它會壓住轉車頭）
+      critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic"]
+      ConstraintCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 4.0
+      GoalCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 5.0
+        threshold_to_consider: 1.4
+      GoalAngleCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 3.0
+        # ★ 預設 0.5 m（快到了才轉車頭）。計畫書要邊開邊轉：整段都考慮目標的車頭角
+        threshold_to_consider: 10.0
+      CostCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 3.81
+        critical_cost: 300.0
+        consider_footprint: true     # 方形的車：靠近障礙物時檢查整個 footprint
+        collision_cost: 1000000.0
+        near_goal_distance: 0.5
+        trajectory_point_step: 2
+      PathAlignCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 14.0
+        max_path_occupancy_ratio: 0.05
+        trajectory_point_step: 4
+        threshold_to_consider: 0.5
+        offset_from_furthest: 50
+        use_path_orientations: false
+      PathFollowCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 5.0
+        offset_from_furthest: 25
+        threshold_to_consider: 1.4
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      # map（不是一般的 odom）：格子跟牆對齊。odom 座標系跟 map 差一個角度（roboRIO 開機後不重設），5 cm 的格子斜著
+      # 切過牆，牆會糊成好幾格，起始框（車框離牆只有 5 cm）的車子一開始就被當成撞牆、MPPI 找不到軌跡（11/10 遇過）；
+      # 遮罩（map）也不用每格轉座標
+      global_frame: map
+      robot_base_frame: base_link
+      update_frequency: 10.0         # 掃描 10 Hz
+      publish_frequency: 2.0
+      transform_tolerance: 0.3
+      initial_transform_timeout: 86400.0   # 開機時等 TF（odom → base_link：nav_bridge 收到 /rio/odom 才有），見上面
+      rolling_window: true
+      # MPPI 預測 2.8 s，1.5 m/s 時 4.2 m：9 × 9 m（5 cm／格，車子在中間，往外 4.5 m）才包得住，範圍外的軌跡 MPPI
+      # 看不到障礙物。速度調到 2 m/s 以上時要跟著加大（test_nav2_config.py 會檢查）
+      width: 9
+      height: 9
+      resolution: 0.05
+      track_unknown_space: false
+      footprint: "[[0.25, 0.25], [-0.25, 0.25], [-0.25, -0.25], [0.25, -0.25]]"   # ★ nav_spec.FOOTPRINT
+      footprint_padding: 0.0
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      filters: ["keepout_filter"]
+      static_layer:                  # 地圖上的牆、九宮格板（黑色的板子 LiDAR 不一定掃得到）
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /map
+        map_subscribe_transient_local: true
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        # 標記只用扣掉地圖上的點的 /scan_obstacles（scan_obstacles 節點，map_points.py）：牆由 static_layer 畫，LiDAR 掃到的
+        # 牆不再標（雜訊會伸進場地 9 cm，起始框的車被當成在障礙物裡，11/10）；清除照用整份 /scan_filtered
+        observation_sources: scan_mark scan_clear
+        scan_mark:
+          topic: /scan_obstacles
+          data_type: "LaserScan"
+          marking: true
+          clearing: false
+          min_obstacle_height: -0.5    # 掃描平面離地 3 cm（lidar_mount.yaml 的 z）；倒過來裝也在範圍裡
+          max_obstacle_height: 2.0
+          obstacle_max_range: 6.0      # ★ 作業區 5 × 4 m，對手都在 6 m 內；再遠是場外
+          obstacle_min_range: 0.0
+          inf_is_valid: false
+        scan_clear:
+          topic: /scan_filtered
+          data_type: "LaserScan"
+          marking: false
+          clearing: true
+          min_obstacle_height: -0.5
+          max_obstacle_height: 2.0
+          raytrace_max_range: 8.0      # 掃到的點之前清成空的（對手走開了）
+          raytrace_min_range: 0.0
+          inf_is_valid: false
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.554
+        cost_scaling_factor: 5.0
+      keepout_filter:
+        plugin: "nav2_costmap_2d::KeepoutFilter"
+        enabled: true
+        filter_info_topic: /costmap_filter_info
+        override_lethal_cost: true
+        lethal_override_cost: 200
+      always_send_full_costmap: false
+
+# ---------------- 速度平滑 ----------------
+velocity_smoother:
+  ros__parameters:
+    # ★ 50 Hz：controller 20 Hz 的指令到這裡最多晚 20 ms（20 Hz 的話最多晚 50 ms），roboRIO 50 Hz 也每圈有新指令
+    smoothing_frequency: 50.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP"
+    # 跟 MPPI 的上限一致；y 不能是 0（預設 0，swerve 會不能橫移）
+    max_velocity: [1.5, 1.5, 3.0]
+    min_velocity: [-1.5, -1.5, -3.0]
+    max_accel: [3.0, 3.0, 3.2]
+    max_decel: [-3.0, -3.0, -3.2]
+    deadband_velocity: [0.0, 0.0, 0.0]
+    # controller 多久沒發指令就開始減速到 0（預設 1.0）。controller 當掉時 velocity_smoother 會一直重發最後的速度，每一筆
+    # 時間都是新的，roboRIO 當成新指令照開：11/10 nav2_test.sh --kill controller_server 時車子 1.5 m/s 盲開撞上對手。
+    # 改成 = roboRIO 的 navCommandTimeoutSec（0.2 s，controller 20 Hz 漏 3 個週期）
+    velocity_timeout: 0.2
+    odom_topic: odom
+    odom_duration: 0.1
+    enable_stamped_cmd_vel: false
+    use_realtime_priority: false
+
+# ---------------- 行為樹 ----------------
+bt_navigator:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: base_link
+    odom_topic: odom
+    transform_tolerance: 0.3
+    bt_loop_duration: 10             # ms
+    default_server_timeout: 20       # ms
+    wait_for_service_timeout: 1000   # ms
+    action_server_result_timeout: 900.0
+    navigators: ["navigate_to_pose"]  # nav_bridge 只用 NavigateToPose
+    navigate_to_pose:
+      plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
+      enable_groot_monitoring: false
+    # 簡化行為樹（不原地轉、不倒退，失敗就回報）：nav.launch.py 填 behavior_trees/navigate_tel.xml
+    default_nav_to_pose_bt_xml: ""
+    error_code_names: ["compute_path_error_code", "follow_path_error_code"]
+
+# ---------------- 紅線的 keepout 遮罩 ----------------
+# 遮罩是 maps/keepout.pgm（tel_nav_bringup/keepout_mask.py 從 nav_spec.py 產生：車中心 x ≥ 4.596 不能去）
+filter_mask_server:
+  ros__parameters:
+    yaml_filename: ""                # nav.launch.py 填（launch 參數 keepout_mask，預設 maps/keepout.yaml）
+    topic_name: keepout_filter_mask
+    frame_id: map
+
+costmap_filter_info_server:
+  ros__parameters:
+    type: 0                          # 0 = keepout
+    filter_info_topic: costmap_filter_info
+    # 要寫絕對的名稱：costmap 照這裡訂閱，相對的會變成 /global_costmap/keepout_filter_mask（11/10 遇過：遮罩一直收不到）
+    mask_topic: /keepout_filter_mask
+    base: 0.0
+    multiplier: 1.0
+
+lifecycle_manager_navigation:
+  ros__parameters:
+    autostart: true
+    # 照這個順序啟動（lifecycle_watchdog 的 node_names 也要同樣的順序，nav.launch.py 的 NAV2_NODES）
+    node_names: ["filter_mask_server", "costmap_filter_info_server", "controller_server", "planner_server",
+                 "velocity_smoother", "bt_navigator"]
+    # 只負責開機時啟動；當掉重開交給 lifecycle_watchdog（bond 會卡死，見 amcl.yaml 最下面）
+    bond_timeout: 0.0

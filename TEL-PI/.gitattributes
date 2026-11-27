@@ -1,0 +1,9 @@
+# 程式在 Linux 上跑：文字檔一律 LF
+* text=auto eol=lf
+
+# 模型和圖片是二進位
+*.pt binary
+*.onnx binary
+*.rknn binary
+*.png binary
+*.jpg binary

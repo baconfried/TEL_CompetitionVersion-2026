@@ -1,0 +1,12 @@
+# RPLIDAR C1（sllidar_ros2 的 sllidar_node），數值照 sllidar_ros2 的 launch/sllidar_c1_launch.py。發布 /scan（約 10 Hz）。
+# /dev/rplidar 是 install.sh 裝的 udev 規則（udev/99-tel-rplidar.rules）做的捷徑。
+# 安裝位置、角度（base_link → laser 的靜態 TF）是第 3 部分的事。
+sllidar_node:
+  ros__parameters:
+    channel_type: serial
+    serial_port: /dev/rplidar
+    serial_baudrate: 460800
+    frame_id: laser
+    inverted: false
+    angle_compensate: true
+    scan_mode: Standard

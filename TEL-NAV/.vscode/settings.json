@@ -1,0 +1,53 @@
+{
+  // 定位避障 Pi 的位址（使用者@IP）。tasks.json 的「Pi：…」都用這個；IP 改了改這裡就好。
+  "tel.piTarget": "ros2@10.69.98.11",
+  // systemd 服務名稱（第 1 部分建立）。
+  "tel.piService": "tel-nav.service",
+
+  // 程式會在 Linux（Orange Pi）上跑：一律 UTF-8、LF 換行。
+  // shell 腳本、systemd 檔存成 CRLF 的話，在 Pi 上會執行失敗。
+  "files.eol": "\n",
+  "files.encoding": "utf8",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+
+  "files.associations": {
+    "*.launch.py": "python",
+    "*.service": "ini",
+    "*.env": "properties",
+    "*.rules": "properties"
+  },
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true
+  },
+  "search.exclude": {
+    "**/build/**": true,
+    "**/install/**": true,
+    "**/log/**": true
+  },
+
+  // 核心邏輯是純 Python（不依賴 rclpy），在 Windows 上也能跑測試。
+  "python.analysis.extraPaths": [
+    "src/tel_nav_bridge",
+    "src/tel_opponents",
+    "src/tel_nav_bringup"
+  ],
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": [
+    "src",
+    "--ignore-glob=*test_flake8.py",
+    "--ignore-glob=*test_pep257.py",
+    "--ignore-glob=*test_copyright.py"
+  ],
+
+  "[python]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true
+  },
+  "[yaml]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  }
+}

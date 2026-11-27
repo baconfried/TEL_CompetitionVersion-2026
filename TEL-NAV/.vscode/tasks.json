@@ -1,0 +1,216 @@
+{
+  // Ctrl+Shift+P →「Tasks: Run Task」。Pi 的位址和服務名稱在 settings.json 的 tel.piTarget、tel.piService。
+  // 這台筆電的 SSH 金鑰已經放進 Pi 的 ros2（見 HANDOFF.md「VS Code」），指令不用打密碼。
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Pi：傳程式",
+      "detail": "把 src/ 打包、分成小塊傳到 Pi 的 ~/ros2_ws/src/（筆電傳資料時網路線會斷，一塊失敗就重傳，最後比對 SHA-256）；每個套件的資料夾整個換掉（筆電刪掉的檔案 Pi 上也會不見），上一版在 Pi 的 ~/tel-nav-src-prev/。只改 config 的 yaml 時傳完重新啟動服務就好",
+      "type": "process",
+      "command": "python",
+      "args": ["tools/push.py", "--target", "${config:tel.piTarget}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：傳程式（scp，舊的做法）",
+      "detail": "網路線不會斷的時候可以用：scp 不會刪 Pi 上的舊檔（改名、刪掉的檔案 Pi 上要自己刪）",
+      "type": "process",
+      "command": "scp",
+      "args": ["-r", "src", "${config:tel.piTarget}:ros2_ws/"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：編譯（colcon，Release）",
+      "detail": "自己編的 C++（sllidar_ros2）一定要 Release，不然會慢好幾倍。Python 套件（--symlink-install）只改 .py 不用重編；新增檔案、launch、config、entry point 才要",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "${config:tel.piTarget}",
+        "cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：傳程式＋編譯",
+      "detail": "「Pi：傳程式」＋編譯（Ctrl+Shift+B）。改完程式再「Pi：重新啟動服務」，或直接用「Pi：部署」",
+      "type": "process",
+      "command": "python",
+      "args": ["tools/push.py", "--target", "${config:tel.piTarget}", "--build"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1" } },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：部署（傳程式＋編譯＋重新啟動服務）",
+      "detail": "一鍵：傳程式、編譯、重新啟動 tel-nav.service，印服務最後 15 行 log。接著跑「Pi：賽前檢查」",
+      "type": "process",
+      "command": "python",
+      "args": ["tools/push.py", "--target", "${config:tel.piTarget}", "--build", "--restart"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：安裝環境（經筆電上網）",
+      "detail": "先跑一次「Pi：傳程式」。Pi 沒有對外網路：-R 1080 讓 apt、pip、curl 經筆電的網路下載；可以重複執行，裝好的會跳過",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "-t", "-R", "1080",
+        "${config:tel.piTarget}",
+        "TEL_PROXY=socks5h://127.0.0.1:1080 bash ros2_ws/src/tel_nav_bringup/scripts/install.sh"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：重新啟動服務",
+      "detail": "ros2 的 sudo 不用密碼",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "sudo systemctl restart ${config:tel.piService}"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：看 log",
+      "detail": "持續顯示服務的 log，在終端機按 Ctrl+C 結束",
+      "type": "process",
+      "command": "ssh",
+      "args": ["${config:tel.piTarget}", "journalctl -u ${config:tel.piService} -f -n 100"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：錄 rosbag",
+      "detail": "錄 /tel/ 底下的 topic 和 /scan、/amcl_pose、/tf、Nav2 的路徑和 cmd_vel，存在 Pi 的 ~/bags/；在終端機按 Ctrl+C 結束",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/record_bag.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：賽前檢查",
+      "detail": "服務、節點（沒有重複、沒有測試用的）、lifecycle、NT（roboRIO、heartbeat、時鐘漂移）、LiDAR（USB、/scan 頻率）、掃描沒有假點（對得上地圖、車子旁邊、costmap 的起點）、AMCL 位姿、溫度、CPU 頻率、SD 卡；約 10 秒。沒接 roboRIO、LiDAR 時印「沒接」",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/prematch_check.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：全部測試（約 4 分鐘）",
+      "detail": "依序跑 e2e、AMCL、Nav2、對手追蹤、賽前檢查的測試（都用假的 roboRIO、合成掃描），最後印總結（PASS／FAIL）；先停服務、跑完開回來。選項見 tel_nav_bringup/scripts/run_tests.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/run_tests.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：賽前檢查的測試（假的 roboRIO＋合成掃描）",
+      "detail": "停服務，開整套程式＋fake_scan＋假的 roboRIO（停在起始框），跑一次賽前檢查，看它印的對不對；約 1 分鐘，跑完開回服務。no-rio（不開假的 roboRIO）、service（直接對服務跑）見 prematch_test.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/prematch_test.sh rio"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：端到端測試（假的 roboRIO）",
+      "detail": "停掉服務，開 nav_bridge＋fake_nav2（假的 Nav2、AMCL、對手追蹤）＋fake_rio（假的 roboRIO），約 1 分鐘，最後一行 PASS／FAIL，跑完開回服務。選項見 tel_nav_bringup/scripts/e2e_test.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/e2e_test.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：AMCL 測試（合成掃描）",
+      "detail": "停掉服務，開整套定位（nav_bridge、laser_filters、map_server、AMCL）＋fake_scan（合成 /scan）＋amcl_test_rio（假的 roboRIO），約 45 秒，最後一行 PASS／FAIL，跑完開回服務。選項（--speed、--no-restamp、--record）見 tel_nav_bringup/scripts/amcl_test.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/amcl_test.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：Nav2 測試（合成掃描）",
+      "detail": "停掉服務，開整套（nav_bridge、AMCL、Nav2）＋fake_scan（合成 /scan）＋nav2_test_rio（假的 roboRIO，車子照 Nav2 的速度指令開），約 1.5 分鐘，最後一行 PASS／FAIL、每個節點的 CPU，跑完開回服務。選項（--record）見 tel_nav_bringup/scripts/nav2_test.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/nav2_test.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：對手追蹤測試（合成掃描）",
+      "detail": "第 5 部分：停掉服務，開整套（nav_bridge、定位、Nav2、opponent_tracker）＋fake_scan（劇本 pi_test：會動、會停的對手、只看得到輪子的對手、球）＋opponents_test_rio（假的 roboRIO，上半場 6 s、下半場約 33 s），約 1 分鐘，最後一行 PASS／FAIL、每個節點的 CPU，跑完開回服務。選項（--no-avoid-balls、--record）見 tel_nav_bringup/scripts/opponents_test.sh 開頭",
+      "type": "process",
+      "command": "ssh",
+      "args": ["-t", "${config:tel.piTarget}", "bash ros2_ws/src/tel_nav_bringup/scripts/opponents_test.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦＋Pi：對接測試（roboRIO 模擬）",
+      "detail": "筆電跑 TEL-RIO 的 roboRIO 模擬（NT server），經 ssh -R 5810 接這片 Pi 上真的 nav_bridge、AMCL、Nav2、對手追蹤＋fake_scan，照真實時間跑一場上半場（約 2.5 分鐘，要有 Git Bash）。說明在 TEL-RIO/scripts/nav_link_test.sh 開頭",
+      "type": "process",
+      "command": "bash",
+      "args": ["scripts/nav_link_test.sh"],
+      "options": { "cwd": "${workspaceFolder}/../TEL-RIO" },
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦＋Pi：對接測試（自訂參數）",
+      "detail": "nav_link_test.sh 的參數自己打，例如：--side right、--half second、-s 3（開賽 3 秒停掉 Pi）、--all（4 種都跑，約 10 分鐘）",
+      "type": "process",
+      "command": "bash",
+      "args": ["-c", "bash scripts/nav_link_test.sh $1", "_", "${input:navLinkArgs}"],
+      "options": { "cwd": "${workspaceFolder}/../TEL-RIO" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi：溫度與 CPU 頻率",
+      "detail": "溫度單位是千分之一度；頻率掉下來代表過熱降頻",
+      "type": "process",
+      "command": "ssh",
+      "args": [
+        "${config:tel.piTarget}",
+        "cat /sys/class/thermal/thermal_zone*/temp; cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦：跑核心邏輯測試（pytest）",
+      "detail": "只測不依賴 ROS 的純 Python 模組；要先 pip install pytest numpy",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m", "pytest", "src", "-q",
+        "--ignore-glob=*test_flake8.py",
+        "--ignore-glob=*test_pep257.py",
+        "--ignore-glob=*test_copyright.py"
+      ],
+      // 不在 src/ 裡留 __pycache__（不然「傳程式」會一起傳到 Pi）
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONDONTWRITEBYTECODE": "1" } },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "電腦：對手追蹤 300 次模擬",
+      "detail": "第 5 部分：tel_opponents/sim.py 隨機 300 個場面（合成掃描＋偵測＋追蹤），約 1.5 分鐘，最後一行 PASS／FAIL。--seed 換一組場面",
+      "type": "process",
+      "command": "python",
+      "args": ["-m", "tel_opponents.sim", "--runs", "300"],
+      "options": {
+        "cwd": "${workspaceFolder}/src/tel_opponents",
+        "env": {
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONIOENCODING": "utf-8",
+          "PYTHONPATH": "${workspaceFolder}/src/tel_nav_bringup${pathSeparator}${workspaceFolder}/src/tel_nav_bridge${pathSeparator}${workspaceFolder}/src/tel_opponents"
+        }
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "navLinkArgs",
+      "type": "promptString",
+      "description": "nav_link_test.sh 的參數（例如 --side right、--half second、-s 3、--all）",
+      "default": "--all"
+    }
+  ]
+}

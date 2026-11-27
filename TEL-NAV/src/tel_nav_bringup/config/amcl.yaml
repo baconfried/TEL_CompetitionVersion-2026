@@ -1,0 +1,74 @@
+# 定位：map_server＋AMCL（Nav2 Jazzy 1.3），由 lifecycle_manager_localization 開（nav.launch.py）。都在根 namespace：
+# nav_bridge 呼叫 /request_nomotion_update、發 /initialpose，收 /amcl_pose。
+#
+# 參數照計畫書「AMCL 設定」。標 ★ 的要用實車資料調（rosbag 錄 /scan、/odom、/tf 回放比較）。
+
+map_server:
+  ros__parameters:
+    yaml_filename: ""          # nav.launch.py 填（launch 參數 map，預設 tel_nav_bringup 的 maps/field.yaml）
+    topic_name: map
+    frame_id: map
+
+amcl:
+  ros__parameters:
+    global_frame_id: map
+    odom_frame_id: odom        # nav_bridge 從 /rio/odom 發 odom → base_link；AMCL 只發 map → odom
+    base_frame_id: base_link
+    scan_topic: scan_filtered
+    map_topic: map
+    tf_broadcast: true
+    transform_tolerance: 0.5   # map → odom 的時間戳往後延多久（Nav2 的預設）
+
+    # swerve 是全向車：預設的 DifferentialMotionModel 不能橫移
+    robot_model_type: "nav2_amcl::OmniMotionModel"
+    # 里程計的雜訊（預設都是 0.2）★：roboRIO 的里程計有陀螺儀，比一般的準，先給 0.1；撞到、打滑多的話調大
+    alpha1: 0.1                # 轉動 → 轉動、橫移
+    alpha2: 0.1                # 移動 → 轉動
+    alpha3: 0.1                # 移動 → 移動
+    alpha4: 0.1                # 轉動 → 移動
+    alpha5: 0.1                # 移動 → 橫移（全向車才有）
+
+    laser_model_type: likelihood_field   # 預設、最快
+    max_beams: 60
+    laser_min_range: -1.0      # 用 /scan 的 range_min（0.05 m）
+    laser_max_range: 8.5       # ★ 比這個遠的不用：場地裡最遠的東西約 8 m（起始框到九宮格板的角），再遠是會場、觀眾
+    laser_likelihood_max_dist: 2.0
+    # ★ 預設 0.2。AMCL 的 likelihood_field 把每道光束的機率「相加」（p += pz³），不是相乘，σ 大的時候差幾公分分數幾乎
+    # 一樣、估得不準；場地乾淨、C1 的誤差約 ±3 cm，給小一點（合成掃描測過，見 HANDOFF「進度」第 3 部分）。地圖跟現場
+    # 差很多（尺寸還沒實量）時太小會配不上，到現場用 rosbag 回放再調
+    sigma_hit: 0.05
+    z_hit: 0.5
+    z_rand: 0.5                # 地圖上沒有的東西（對手、球、人）
+    do_beamskip: false
+
+    min_particles: 300         # 起點已知，粒子可以少
+    max_particles: 1000
+    pf_err: 0.05
+    pf_z: 0.99
+    resample_interval: 1
+    recovery_alpha_fast: 0.0   # 不隨機撒粒子（起點已知；撒了會亂跳）
+    recovery_alpha_slow: 0.0
+
+    # 預設 0.25 m、0.2 rad，更新太少。車子不動時 nav_bridge 在 AIM、SHOOT 階段 10 Hz 呼叫 /request_nomotion_update
+    update_min_d: 0.02
+    update_min_a: 0.02
+
+    # 開機時的位姿（開賽時 nav_bridge 用 roboRIO 的 /rio/initial_pose 重設）：FieldConstants.rightStartPose ★
+    set_initial_pose: true
+    always_reset_initial_pose: false
+    first_map_only: false
+    save_pose_rate: 0.5
+    initial_pose:
+      x: 0.30
+      y: 0.30
+      z: 0.0
+      yaw: 0.0
+
+lifecycle_manager_localization:
+  ros__parameters:
+    autostart: true
+    node_names: ["map_server", "amcl"]
+    # 只負責開機時啟動。bond_timeout: 0 = 不用 bond：用 bond 的話，AMCL 當掉、launch 2 秒就重開它，manager 4 秒後才發現、
+    # 對 AMCL 送 deactivate，Nav2 1.3.13 的 change_state 沒有逾時，送到死掉的舊 AMCL 或還沒 configure 的新 AMCL 時會一直等，
+    # AMCL 再也起不來（11/10 試 6 次卡 2 次）。當掉重開改由 lifecycle_watchdog（tel_nav_bringup/lifecycle_watch.py）負責
+    bond_timeout: 0.0

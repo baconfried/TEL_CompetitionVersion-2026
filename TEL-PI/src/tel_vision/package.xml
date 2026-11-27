@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tel_vision</name>
+  <version>0.1.0</version>
+  <description>視覺 Pi 的影像處理：led_detector（LED 指定格，第 3 部分）、yolo_aim（YOLO 瞄準，第 4 部分）</description>
+  <maintainer email="todo@todo.todo">TEL</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <!-- /rio/pose 的緩衝與內插（PoseBuffer）在 tel_vision_bridge -->
+  <exec_depend>tel_vision_bridge</exec_depend>
+  <!-- ROI、分數（numpy）；壓縮影像、除錯影像（OpenCV）。影像直接轉 numpy，不用 cv_bridge -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <!-- yolo_aim 的 NPU：rknn-toolkit-lite2、librknnrt 不是 rosdep 的套件，install.sh 第 8 步裝（相依的 python3-psutil、
+       python3-ruamel.yaml 在第 3 步用 apt 裝） -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

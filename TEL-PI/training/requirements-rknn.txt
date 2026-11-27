@@ -1,0 +1,5 @@
+# convert_rknn.py 的環境：Linux（x86_64：Colab、WSL2、Docker；或 aarch64：Orange Pi），Python 3.8–3.12。
+# 版本要跟 Pi 上的 librknnrt 一樣（install.sh 的 RKNN_VERSION，models/README.md）。
+#   python3 -m venv rknn-venv && . rknn-venv/bin/activate && pip install -r requirements-rknn.txt
+# rknn-toolkit2 自己會裝它要的 torch、onnx、onnxruntime、numpy（≤ 1.26.4）等，不要跟訓練的環境（ultralytics）裝在一起。
+rknn-toolkit2==2.3.2

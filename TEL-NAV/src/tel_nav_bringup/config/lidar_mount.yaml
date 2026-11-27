@@ -1,0 +1,14 @@
+# base_link → laser 的靜態 TF：LiDAR 裝在車上的位置和角度。nav.launch.py 讀這個檔開 static_transform_publisher，
+# 合成掃描（fake_scan）也用這個檔。改了之後傳到 Pi、重新啟動服務（不用重新編譯：--symlink-install）。
+#
+# 全部是 ★ 範例值（LiDAR 還沒裝上車）。怎麼量、怎麼校正見 TEL-NAV/HANDOFF.md「待確認」。
+#
+# base_link：車中心（四個模組中心的中點）、地面高度；+x 車頭、+y 左、yaw 逆時針為正（跟 roboRIO 一樣）。
+# laser：sllidar_ros2 的 frame（/scan 的 frame_id）。sllidar_node.cpp 把 C1 本體的角度 a（順時針）換成 ROS 的角度
+#   π − a，所以 laser 的 +x 是 C1 本體 180° 的方向，跟 C1 規格書上 0° 的方向相反。yaw = laser 的 +x 跟車頭的夾角。
+x: 0.0       # ★ 往前（m）：計畫書寫「底盤下方中央」
+y: 0.0       # ★ 往左（m）
+z: 0.03      # ★ 掃描平面離地（m）；要跟 tel_nav_bringup/field_spec.py 的 SCAN_HEIGHT 一樣（pytest 會比對）
+yaw: 0.0     # ★ 弧度：C1 本體的 0° 朝車尾時是 0，朝車頭時是 3.14159
+pitch: 0.0   # 前後傾斜（rad）。AMCL 是 2D，不會用；掃描平面離地 3 cm、傾斜 1° 時 1.7 m 外就打到地板，裝的時候要水平
+roll: 0.0    # 倒過來裝（C1 朝下吊在底盤下面）時不要改這裡，改 sllidar_c1.yaml 的 inverted: true

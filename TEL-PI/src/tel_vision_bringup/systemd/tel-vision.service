@@ -1,0 +1,29 @@
+# 視覺 Pi 開機自動啟動（install.sh 會複製到 /etc/systemd/system/ 並 enable）。
+#   重新啟動：sudo systemctl restart tel-vision.service
+#   看 log：  journalctl -u tel-vision.service -f
+#   要手動跑的時候先停掉：sudo systemctl stop tel-vision.service（disable 才會連開機都不啟動）
+[Unit]
+Description=TEL vision Pi (vision_bridge, RealSense, LED, YOLO)
+After=network.target
+# 還沒 colcon build 過就不啟動，不會一直重啟失敗
+ConditionPathExists=/home/ros2/ros2_ws/install/setup.bash
+# 比賽中一直重試，不要因為連續失敗就放棄
+StartLimitIntervalSec=0
+
+[Service]
+User=ros2
+Group=ros2
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash /home/ros2/ros2_ws/src/tel_vision_bringup/scripts/start_vision.sh
+Restart=always
+RestartSec=3
+# ros2 launch 收到 SIGINT 會把每個節點關乾淨
+KillSignal=SIGINT
+# SIGINT 只送給 ros2 launch（start_vision.sh 用 exec，主程式就是它），由 launch 轉給每個節點一次。預設的 control-group
+# 會同時送給每個節點，節點收到兩次 SIGINT，收尾到一半被打斷（log 有 KeyboardInterrupt、exit code -2，10/30）。
+# 過了 TimeoutStopSec 還沒關的，才對全部送 SIGKILL（launch 本身意外掛掉、節點還留著時，也要等這麼久才重開）
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

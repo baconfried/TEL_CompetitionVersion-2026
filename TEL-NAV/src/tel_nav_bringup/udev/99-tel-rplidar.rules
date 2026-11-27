@@ -1,0 +1,3 @@
+# RPLIDAR C1 的 USB 轉序列埠（CP210x，10c4:ea60）：一律叫 /dev/rplidar，USB 插哪個孔都一樣（config/sllidar_c1.yaml 用這個）。
+# ros2 在 dialout 群組，不用 sudo 就打得開。install.sh 會複製到 /etc/udev/rules.d/。
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", GROUP="dialout", MODE="0660", SYMLINK+="rplidar"

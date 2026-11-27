@@ -1,0 +1,9 @@
+# 自動產生（tel_nav_bringup/keepout_mask.py，從 field_spec.py、nav_spec.py）：紅線的 keepout 遮罩（Nav2 的
+# KeepoutFilter），不要手改：改 nav_spec.py（或 field_spec.py）再重新產生
+image: keepout.pgm
+mode: trinary
+resolution: 0.02
+origin: [-0.5, -0.5, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.1
